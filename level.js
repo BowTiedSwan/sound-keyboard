@@ -4,8 +4,8 @@ const BANDS = [100, 200, 400, 800, 1600, 3200, 6400, 10000, 16000]
 class Level extends AudioWorkletProcessor {
   constructor() {
     super()
-    this.size = 2048
-    this.hop = Math.min(this.size, Math.max(128, Math.round(sampleRate / 50)))
+    this.hop = Math.max(128, Math.round(sampleRate / 50))
+    this.size = 2 ** Math.ceil(Math.log2(Math.max(1024, this.hop)))
     this.buf = new Float32Array(this.size)
     this.count = 0
     this.window = new Float32Array(this.size)
@@ -43,11 +43,15 @@ class Level extends AudioWorkletProcessor {
     return true
   }
   measure() {
-    const { size: n, buf, window, re, im, bands, binBand } = this
-    let energy = 0
+    const { size: n, hop, buf, window, re, im, bands, binBand } = this
+    let energy = 0, peak = 0
     for (let i = 0; i < n; i++) {
       const s = buf[i]
-      energy += s * s
+      if (i >= n - hop) {
+        energy += s * s
+        const level = Math.abs(s)
+        if (level > peak) peak = level
+      }
       re[i] = s * window[i]
       im[i] = 0
     }
@@ -64,7 +68,7 @@ class Level extends AudioWorkletProcessor {
     }
     const centroid = total ? weighted / total * sampleRate / n : 0
     if (total) for (let k = 0; k < bands.length; k++) bands[k] /= total
-    this.port.postMessage({ level: Math.sqrt(energy / n), centroid, bands })
+    this.port.postMessage({ level: Math.sqrt(energy / hop), peak, centroid, bands })
   }
   fft() {
     const { size: n, re, im, rev } = this

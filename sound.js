@@ -10,14 +10,14 @@ for (let i=0;i<=10;i++) {
   $('.scale').append(label)
 }
 
-// Guess keys from each tap: pitch places it left to right, brightness places it by row.
+// Guess keys from each tap: duller taps sit farther right, brighter ones farther left.
 const rows = [['qwertyuiop',0],['asdfghjkl',.28],['zxcvbnm',.72]]
 const frequency = {e:1,t:.8,a:.72,o:.66,i:.62,n:.6,s:.56,h:.54,r:.53,d:.36,l:.34,u:.24,c:.25,m:.21,f:.19,w:.21,g:.17,y:.18,p:.17,b:.13,v:.09,k:.07,x:.015,j:.015,q:.008,z:.007}
 const clamp = (v,min,max) => Math.min(max,Math.max(min,v))
 
 function decode({centroid,bands}) {
   const hz = centroid > 0 ? centroid : 1200
-  const x = clamp(.5+.36*Math.log2(hz/2400), 0, 1)
+  const x = clamp(.5-.36*Math.log2(hz/2400), 0, 1)
   const body = (bands?.[2]||0)+(bands?.[3]||0)
   const air = (bands?.[5]||0)+(bands?.[6]||0)
   const vertical = clamp((air/(body+air+1e-6)-.08)/.35, 0, 1)
@@ -67,18 +67,18 @@ function draw() {
   if (!demo) {
     ctx.fillStyle='#bfff42'
     levels.forEach((v,i)=>{
-      const size = mid*Math.min(.92,Math.sqrt(v*4))
+      const size = mid*Math.min(.92,Math.sqrt(v*16))
       ctx.fillRect(i*w/500,mid-size,Math.max(1,w/500-.5),size*2+1)
     })
     taps.forEach(({frame})=>ctx.fillRect(frame*w/500,h-24,2,6))
-    ctx.font='600 9px SFMono-Regular,Consolas,monospace'
+    ctx.font='600 11px SFMono-Regular,Consolas,monospace'
     ctx.textAlign='center'
-    ctx.fillStyle='#d6ff83'
+    ctx.fillStyle='#dcff8c'
     let lastX=-99
     taps.forEach(({frame,letters})=>{
       const x=(frame+.5)*w/500
-      if (x-lastX<11) return
-      ctx.fillText(letters[0].toUpperCase(),x,h-31)
+      if (x-lastX<12) return
+      ctx.fillText(letters[0].toUpperCase(),x,h-34)
       lastX=x
     })
     ctx.fillRect(levels.length*w/500,15,1,h-40)
@@ -127,7 +127,7 @@ function finish(error) {
   state.textContent=error ? 'Paused' : 'Complete'
   const guess=taps.map(tap=>tap.letters[0]).join('').toUpperCase()
   hint.textContent = error || (taps.length
-    ? `${taps.length} taps · ${(levels.length/50).toFixed(2)} seconds · best guess “${guess.slice(0,36)}${guess.length>36?'…':''}”`
+    ? `${taps.length} taps · ${(levels.length/50).toFixed(2)} seconds · top letters “${guess.slice(0,36)}${guess.length>36?'…':''}”`
     : `${(levels.length/50).toFixed(2)} seconds captured · no taps detected`)
   draw()
 }
@@ -154,16 +154,17 @@ button.onclick=async()=>{
     const media=navigator.mediaDevices
     if(!media?.getUserMedia) return finish('Open this site on localhost or HTTPS for microphone access.')
     const audio=s.audio=new AudioContext()
+    const processing={echoCancellation:false,noiseSuppression:false,autoGainControl:false}
     await audio.resume()
-    await audio.audioWorklet.addModule('level.js?v=2')
+    await audio.audioWorklet.addModule('level.js?v=3')
     if(session!==s) return
-    const open=async audio=>{
-      const stream=await media.getUserMedia({audio})
+    const open=async constraints=>{
+      const stream=await media.getUserMedia({audio:{...processing,...constraints}})
       if(session!==s){stream.getTracks().forEach(t=>t.stop());return}
       s.stream=stream
       return stream.getAudioTracks()[0]
     }
-    let track=await open(true)
+    let track=await open({})
     if(!track) return
     const devices=await media.enumerateDevices()
     if(session!==s) return
@@ -179,25 +180,37 @@ button.onclick=async()=>{
     track.onended=changed
     media.addEventListener('devicechange',changed)
     const meter=new AudioWorkletNode(audio,'level')
-    let floor=.002, last=-10
+    const recent=[], peaks=[]
+    let last=-10, armed=true
     meter.port.onmessage=({data})=>{
       if(session!==s) return
-      const v=data.level, i=levels.length
+      const v=data.level, p=data.peak||0, i=levels.length
+      recent.push(v)
+      peaks.push(p)
+      if(recent.length>50){recent.shift();peaks.shift()}
+      const sorted=[...recent].sort((a,b)=>a-b)
+      const sortedPeaks=[...peaks].sort((a,b)=>a-b)
+      const base=recent.length<10 ? sorted[0] : sorted[recent.length>>1]
+      const peakBase=peaks.length<10 ? sortedPeaks[0] : sortedPeaks[peaks.length>>1]
       let tapped=false
-      if(i-last>=5 && v>Math.max(.003,floor*3,2*(levels[i-1]||0))){
+      if(!armed && v<Math.max(base*1.25,.0003)) armed=true
+      if(i>=10 && armed && i-last>=4 &&
+        (v>base*1.5+.0003 || (p>peakBase*1.7+.002 && v>base*1.12))){
         const tap={frame:i,letters:decode(data)}
         taps.push(tap)
         addKey(tap.letters)
         last=i
+        armed=false
         tapped=true
       }
-      floor=.92*floor+.08*v
       levels.push(v)
       clock(levels.length*20)
       if(levels.length===500) finish()
       else if(i%2===0||tapped) draw()
     }
-    audio.createMediaStreamSource(s.stream).connect(meter).connect(audio.destination)
+    const monitor=audio.createGain()
+    monitor.gain.value=0
+    audio.createMediaStreamSource(s.stream).connect(meter).connect(monitor).connect(audio.destination)
     demo=false
     state.textContent='Listening'
     hint.textContent='Type now. Each tap’s tone suggests nearby keys.'
