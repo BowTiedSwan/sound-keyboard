@@ -18,10 +18,19 @@ h1 svg{color:var(--lime);width:35px;height:35px;stroke-width:3;stroke-linecap:bu
 main{flex:1;display:grid;align-content:center;justify-items:center;text-align:center;padding:35px 0}
 time{font-size:clamp(46px,5.5vw,80px);letter-spacing:-.07em;line-height:1}
 time small{color:#757973;font-size:.62em}
-figure{position:relative;width:min(87vw,1440px);margin:2vh 0 6vh}
+figure{position:relative;width:min(87vw,1440px);margin:2vh 0 3vh}
 canvas{display:block;width:100%;height:clamp(200px,34vh,460px)}
 .scale{display:flex;justify-content:space-between;color:#878b83;letter-spacing:.04em;font-size:10px}
 .scale b{font-weight:400;width:0;display:grid;justify-content:center;white-space:nowrap}
+#keys{width:min(87vw,1440px);display:flex;align-items:center;gap:16px;margin:0 0 clamp(18px,4vh,44px);min-height:28px}
+#keys>span{text-transform:uppercase;letter-spacing:.11em;font-size:10px;color:#878b83;flex:none}
+.tokens{display:flex;align-items:center;gap:5px;list-style:none;margin:0;padding:0;flex:1;overflow-x:auto;scrollbar-width:none}
+.tokens::-webkit-scrollbar{display:none}
+.tokens:empty:after{content:'Awaiting sound';color:#4d514a;font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding-left:3px}
+.tokens li{flex:none;display:flex;align-items:baseline;gap:5px;border:1px solid #2a2e27;background:#0b0d09;border-radius:4px;padding:5px 8px 6px}
+.tokens b{font:600 16px/1 Arial,sans-serif;color:var(--lime);letter-spacing:-.02em}
+.tokens i{font-style:normal;font-size:10px;letter-spacing:.13em;color:#8b9085;text-transform:uppercase}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 button{justify-content:center;background:var(--lime);color:#101509;border:none;border-radius:5px;font:600 16px Arial,sans-serif;letter-spacing:-.025em;height:56px;width:216px;cursor:pointer}
 button:hover{background:#d2ff78}
 button:active{transform:translateY(1px)}
@@ -35,6 +44,8 @@ footer,#state{font-size:9px;letter-spacing:.05em}
 span,h1{gap:7px}
 footer{flex-wrap:wrap;justify-content:center;gap:8px 20px;align-content:center}
 .scale b:nth-child(even){visibility:hidden}
+#keys{align-items:flex-start;flex-direction:column;gap:7px}
+.tokens{width:100%;flex:none}
 }
 </style>
 <header>
@@ -43,11 +54,16 @@ footer{flex-wrap:wrap;justify-content:center;gap:8px 20px;align-content:center}
 </header>
 <main>
  <time>00:00<small>.00</small></time>
- <figure aria-label="Sound level timeline in seconds">
+ <figure aria-label="Sound level timeline with inferred letters">
   <canvas></canvas><div class="scale"></div>
  </figure>
+ <section id="keys" aria-label="Possible letters inferred from each tap">
+  <span>Possible letters</span>
+  <ol class="tokens" aria-label="Inferred letters by tap"></ol>
+ </section>
+ <p class="sr-only" id="live" aria-live="polite"></p>
  <button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg><strong>Start capture</strong></button>
- <p aria-live="polite">Type for 10 seconds to visualize your rhythm.</p>
+ <p id="hint" aria-live="polite">Type for 10 seconds. Each tap suggests nearby keys.</p>
 </main>
 <footer>
  <span><svg viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></svg><output>Built-in microphone</output></span>

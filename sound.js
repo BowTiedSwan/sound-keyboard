@@ -1,12 +1,51 @@
 const $ = selector => document.querySelector(selector)
 const canvas = $('canvas'), ctx = canvas.getContext('2d')
-const button = $('button'), state = $('#state'), hint = $('p')
+const button = $('button'), state = $('#state'), hint = $('#hint')
+const tokens = $('.tokens'), live = $('#live')
 const levels = [], taps = []
 let session, demo = true
 for (let i=0;i<=10;i++) {
   const label = document.createElement('b')
   label.textContent = String(i).padStart(2,'0')+'s'
   $('.scale').append(label)
+}
+
+// Guess keys from each tap: pitch places it left to right, brightness places it by row.
+const rows = [['qwertyuiop',0],['asdfghjkl',.28],['zxcvbnm',.72]]
+const frequency = {e:1,t:.8,a:.72,o:.66,i:.62,n:.6,s:.56,h:.54,r:.53,d:.36,l:.34,u:.24,c:.25,m:.21,f:.19,w:.21,g:.17,y:.18,p:.17,b:.13,v:.09,k:.07,x:.015,j:.015,q:.008,z:.007}
+const clamp = (v,min,max) => Math.min(max,Math.max(min,v))
+
+function decode({centroid,bands}) {
+  const hz = centroid > 0 ? centroid : 1200
+  const x = clamp(.5+.36*Math.log2(hz/2400), 0, 1)
+  const body = (bands?.[2]||0)+(bands?.[3]||0)
+  const air = (bands?.[5]||0)+(bands?.[6]||0)
+  const vertical = clamp((air/(body+air+1e-6)-.08)/.35, 0, 1)
+  const row = (1-vertical)*2
+  const keys = []
+  rows.forEach(([chars,offset],r)=>[...chars].forEach((ch,i)=>{
+    const distance = ((x-(i+offset+.5)/10.3)/.18)**2+((row-r)/1.5)**2
+    keys.push({ch,score:Math.exp(-distance)*(.55+(frequency[ch]||0)*.9)})
+  }))
+  return keys.sort((a,b)=>b.score-a.score).slice(0,3).map(key=>key.ch)
+}
+
+function addKey(letters) {
+  const item = document.createElement('li')
+  item.title = `Tap ${taps.length}: ${letters.map(letter=>letter.toUpperCase()).join(', ')}`
+  const best = document.createElement('b')
+  best.textContent = letters[0].toUpperCase()
+  item.append(best)
+  if (letters.length > 1) {
+    const alternatives = document.createElement('i')
+    alternatives.textContent = letters.slice(1).join(' ')
+    item.append(alternatives)
+  }
+  tokens.append(item)
+  while (tokens.children.length > 120) tokens.firstElementChild.remove()
+  tokens.scrollLeft = tokens.scrollWidth
+  live.textContent = `Tap ${taps.length}: ${letters[0].toUpperCase()}`
+    + (letters.length > 1 ? `, or ${letters.slice(1).join(', ')}` : '')
 }
 
 function draw() {
@@ -31,7 +70,17 @@ function draw() {
       const size = mid*Math.min(.92,Math.sqrt(v*4))
       ctx.fillRect(i*w/500,mid-size,Math.max(1,w/500-.5),size*2+1)
     })
-    taps.forEach(i=>ctx.fillRect(i*w/500,h-24,2,6))
+    taps.forEach(({frame})=>ctx.fillRect(frame*w/500,h-24,2,6))
+    ctx.font='600 9px SFMono-Regular,Consolas,monospace'
+    ctx.textAlign='center'
+    ctx.fillStyle='#d6ff83'
+    let lastX=-99
+    taps.forEach(({frame,letters})=>{
+      const x=(frame+.5)*w/500
+      if (x-lastX<11) return
+      ctx.fillText(letters[0].toUpperCase(),x,h-31)
+      lastX=x
+    })
     ctx.fillRect(levels.length*w/500,15,1,h-40)
     return
   }
@@ -76,7 +125,10 @@ function finish(error) {
   button.disabled=false
   $('strong').textContent=error ? 'Try again' : 'Capture again'
   state.textContent=error ? 'Paused' : 'Complete'
-  hint.textContent=error || `${taps.length} possible taps · ${(levels.length/50).toFixed(2)} seconds`
+  const guess=taps.map(tap=>tap.letters[0]).join('').toUpperCase()
+  hint.textContent = error || (taps.length
+    ? `${taps.length} taps · ${(levels.length/50).toFixed(2)} seconds · best guess “${guess.slice(0,36)}${guess.length>36?'…':''}”`
+    : `${(levels.length/50).toFixed(2)} seconds captured · no taps detected`)
   draw()
 }
 function changed(){finish('Audio devices changed. Check your built-in microphone and retry.')}
@@ -93,6 +145,8 @@ button.onclick=async()=>{
   state.textContent='Connecting'
   hint.textContent='Checking for a built-in microphone…'
   levels.length=taps.length=0
+  tokens.replaceChildren()
+  live.textContent=''
   demo=true
   clock(0)
   draw()
@@ -101,7 +155,7 @@ button.onclick=async()=>{
     if(!media?.getUserMedia) return finish('Open this site on localhost or HTTPS for microphone access.')
     const audio=s.audio=new AudioContext()
     await audio.resume()
-    await audio.audioWorklet.addModule('level.js')
+    await audio.audioWorklet.addModule('level.js?v=2')
     if(session!==s) return
     const open=async audio=>{
       const stream=await media.getUserMedia({audio})
@@ -126,23 +180,27 @@ button.onclick=async()=>{
     media.addEventListener('devicechange',changed)
     const meter=new AudioWorkletNode(audio,'level')
     let floor=.002, last=-10
-    meter.port.onmessage=({data:v})=>{
+    meter.port.onmessage=({data})=>{
       if(session!==s) return
-      const i=levels.length
+      const v=data.level, i=levels.length
+      let tapped=false
       if(i-last>=5 && v>Math.max(.003,floor*3,2*(levels[i-1]||0))){
-        taps.push(i)
+        const tap={frame:i,letters:decode(data)}
+        taps.push(tap)
+        addKey(tap.letters)
         last=i
+        tapped=true
       }
       floor=.92*floor+.08*v
       levels.push(v)
       clock(levels.length*20)
       if(levels.length===500) finish()
-      else if(i%2===0) draw()
+      else if(i%2===0||tapped) draw()
     }
     audio.createMediaStreamSource(s.stream).connect(meter).connect(audio.destination)
     demo=false
     state.textContent='Listening'
-    hint.textContent='Type now. Each marker indicates a possible tap.'
+    hint.textContent='Type now. Each tap’s tone suggests nearby keys.'
     $('strong').textContent='Stop capture'
     button.disabled=false
     s.timer=setTimeout(()=>{if(session===s)finish('Microphone stalled. Please retry.')},11500)
