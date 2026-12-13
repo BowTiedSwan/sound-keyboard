@@ -23,13 +23,35 @@ canvas{display:block;width:100%;height:clamp(200px,34vh,460px)}
 .scale{display:flex;justify-content:space-between;color:#878b83;letter-spacing:.04em;font-size:10px}
 .scale b{font-weight:400;width:0;display:grid;justify-content:center;white-space:nowrap}
 #keys{width:min(87vw,1440px);display:flex;align-items:center;gap:16px;margin:0 0 clamp(18px,4vh,44px);min-height:28px}
-#keys>span{text-transform:uppercase;letter-spacing:.11em;font-size:10px;color:#878b83;flex:none}
+#keys[hidden],.actions[hidden],button[hidden]{display:none}
+.keys-head{display:flex;align-items:center;gap:8px;flex:none}
+.keys-head span{text-transform:uppercase;letter-spacing:.11em;font-size:10px;color:#878b83}
+#model-state{font-style:normal;text-transform:uppercase;letter-spacing:.1em;font-size:9px;color:#8b9085;background:#141712;border:1px solid #2c3228;border-radius:3px;padding:2px 5px}
+#model-state.trained{color:#101509;background:var(--lime);border-color:var(--lime)}
 .tokens{display:flex;align-items:center;gap:5px;list-style:none;margin:0;padding:0;flex:1;overflow-x:auto;scrollbar-width:none}
 .tokens::-webkit-scrollbar{display:none}
 .tokens:empty:after{content:'Awaiting sound';color:#4d514a;font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding-left:3px}
 .tokens li{flex:none;display:flex;align-items:baseline;gap:5px;border:1px solid #2a2e27;background:#0b0d09;border-radius:4px;padding:5px 8px 6px}
 .tokens b{font:600 16px/1 Arial,sans-serif;color:var(--lime);letter-spacing:-.02em}
 .tokens i{font-style:normal;font-size:10px;letter-spacing:.13em;color:#8b9085;text-transform:uppercase}
+.actions{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+button.ghost{background:transparent;color:var(--lime);border:1px solid #333a2c;width:auto;padding:0 18px;font:600 14px Arial,sans-serif}
+button.ghost:hover{background:#c0ff3910;border-color:#7d9c3c}
+#trainer{width:min(87vw,900px);border:1px solid #262b23;background:#0a0c09;border-radius:8px;padding:24px 26px;display:grid;gap:14px;text-align:left;box-shadow:0 30px 80px #0006}
+#trainer[hidden]{display:none}
+#trainer h2{font:650 20px Arial,sans-serif;letter-spacing:-.04em;margin:0}
+#trainer p{font:13px/1.6 Arial,sans-serif;color:#9fa29b;margin:0;max-width:none}
+.phrase{position:relative;font:12px/2.1 SFMono-Regular,Consolas,monospace;letter-spacing:.02em;color:#5c6158;max-height:190px;overflow:auto;padding:6px 0}
+.phrase b{font-weight:400;color:var(--lime);background:#c0ff3912;border-bottom:1px solid #c0ff3970;padding:2px 1px}
+.phrase b.bad{color:#ff8a7a;background:#ff8a7a12;border-bottom-color:#ff8a7a80}
+.phrase s{text-decoration:none;color:#343931}
+.phrase i{font-style:normal;color:#8a5048;text-decoration:line-through}
+.legend{font:10px/1.5 Arial,sans-serif;color:#5f645b;letter-spacing:.02em}
+.train-meta{display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.1em;font-size:10px;color:#878b83}
+.train-typed{font:12px/1.5 SFMono-Regular,Consolas,monospace;letter-spacing:.05em;color:#9fa29b;min-height:18px}
+.train-typed.bad{color:#ff8a7a}
+#train-status{font:13px/1.5 Arial,sans-serif;color:#c0ff39;min-height:20px}
+#trainer .actions{justify-content:flex-start}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 button{justify-content:center;background:var(--lime);color:#101509;border:none;border-radius:5px;font:600 16px Arial,sans-serif;letter-spacing:-.025em;height:56px;width:216px;cursor:pointer}
 button:hover{background:#d2ff78}
@@ -46,6 +68,8 @@ footer{flex-wrap:wrap;justify-content:center;gap:8px 20px;align-content:center}
 .scale b:nth-child(even){visibility:hidden}
 #keys{align-items:flex-start;flex-direction:column;gap:7px}
 .tokens{width:100%;flex:none}
+#trainer{padding:20px 18px}
+#trainer .actions{justify-content:center}
 }
 </style>
 <header>
@@ -58,15 +82,33 @@ footer{flex-wrap:wrap;justify-content:center;gap:8px 20px;align-content:center}
   <canvas></canvas><div class="scale"></div>
  </figure>
  <section id="keys" aria-label="Possible letters inferred from each tap">
-  <span>Possible letters</span>
+  <div class="keys-head"><span>Possible letters</span><em id="model-state">Heuristic</em></div>
   <ol class="tokens" aria-label="Inferred letters by tap"></ol>
  </section>
  <p class="sr-only" id="live" aria-live="polite"></p>
- <button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg><strong>Start capture</strong></button>
+ <div class="actions" id="actions">
+  <button id="capture"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg><strong>Start capture</strong></button>
+  <button id="train" class="ghost" type="button">Train keyboard</button>
+ </div>
  <p id="hint" aria-live="polite">Type for 10 seconds. Each tap suggests nearby keys.</p>
+ <section id="trainer" hidden aria-label="Keyboard training">
+  <h2>Train your keyboard</h2>
+  <p>Type each word, then press space. Each letter is checked as you type — fix a typo with Backspace or Retry word. Three passes. The model stays in this browser.</p>
+  <div class="phrase" id="phrase"></div>
+  <div class="legend">Grey = accepted · Red = skipped or needs retry</div>
+  <div class="train-meta"><span id="train-word">Word 1 of 27</span><span id="train-samples">0 samples</span></div>
+  <div class="train-typed" id="train-typed">Typed: —</div>
+  <output id="train-status" aria-live="polite">Waiting for the first word…</output>
+  <div class="actions">
+   <button id="finish-train" type="button">Stop &amp; train</button>
+   <button id="retry-word" class="ghost" type="button">Retry word</button>
+   <button id="skip-word" class="ghost" type="button">Skip word</button>
+   <button id="cancel-train" class="ghost" type="button">Cancel</button>
+  </div>
+ </section>
 </main>
 <footer>
- <span><svg viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></svg><output>Built-in microphone</output></span>
+ <span><svg viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></svg><output id="device">Built-in microphone</output></span>
  <span><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></svg>Local processing</span>
 </footer>
 <script src="sound.js"></script>
